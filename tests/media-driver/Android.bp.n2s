@@ -2759,10 +2759,10 @@ cc_defaults {
         "-Wno-implicit-fallthrough",
         "-Wno-pragma-pack-suspicious-include",
         "-DLINUX",
-    ] + select(product_variable("debuggable"), {
-        // userdebug/eng -> _RELEASE_INTERNAL, user -> _RELEASE.
-        true: ["-D_RELEASE_INTERNAL", "-DSYSCONFDIR=\"/vendor/etc\""],
-        false: ["-D_RELEASE"],
+        "-DSYSCONFDIR=\"/vendor/etc\"",
+    ] + select(soong_config_variable("media_driver", "release_internal"), {
+        true: ["-D_RELEASE_INTERNAL"],
+        default: ["-D_RELEASE"],
     }),
     conlyflags: ["-xc++"],
     c_std: "c++14",
