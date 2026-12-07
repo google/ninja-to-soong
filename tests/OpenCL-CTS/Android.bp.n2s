@@ -5415,7 +5415,7 @@ filegroup {
     name: "OpenCL-CTS-spir_data",
     srcs: [
         "test_conformance/spir/*.zip",
-        "test_conformance/spir/khr.csv"
+        "test_conformance/spir/khr.csv",
     ],
 }
 
