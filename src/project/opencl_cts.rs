@@ -162,8 +162,10 @@ impl Project for OpenclCts {
             ))
             .add_module(SoongModule::new_filegroup(
                 String::from(SPIR_DATA),
-                vec![String::from("test_conformance/spir/*.zip"),
-                    String::from("test_conformance/spir/khr.csv")],
+                vec![
+                    String::from("test_conformance/spir/*.zip"),
+                    String::from("test_conformance/spir/khr.csv")
+                ],
             ))
             .add_module(SoongModule::new_filegroup(
                 String::from(COMPILER_DATA),
