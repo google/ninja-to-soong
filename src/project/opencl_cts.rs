@@ -164,7 +164,7 @@ impl Project for OpenclCts {
                 String::from(SPIR_DATA),
                 vec![
                     String::from("test_conformance/spir/*.zip"),
-                    String::from("test_conformance/spir/khr.csv")
+                    String::from("test_conformance/spir/khr.csv"),
                 ],
             ))
             .add_module(SoongModule::new_filegroup(
