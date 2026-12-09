@@ -11,6 +11,7 @@ pub struct OpenclCts {
     build_path: PathBuf,
     spirv_headers_path: PathBuf,
     gen_deps: Vec<String>,
+    gen_libs: Vec<String>,
 }
 
 const SPIRV_NEW_DATA: &str = "OpenCL-CTS-spirv_new_data";
@@ -52,7 +53,11 @@ impl Project for OpenclCts {
         common::gen_ninja(
             &self.src_path,
             &self.build_path,
-            &[&ndk_path, &self.spirv_headers_path],
+            &[
+                &ndk_path,
+                &self.spirv_headers_path,
+                &ProjectId::SpirvTools.get_android_path(projects_map, ctx)?,
+            ],
             ctx,
             self,
         )?;
@@ -97,6 +102,12 @@ impl Project for OpenclCts {
             ctx,
         )?;
 
+        self.gen_libs = package
+            .get_dep_libs()
+            .into_iter()
+            .filter_map(|lib| lib.strip_prefix("SPIRV-Tools").ok().map(path_to_string))
+            .collect();
+
         let gen_deps = package.get_dep_gen_assets();
         let mut spirv_new_data = Vec::new();
         let mut compiler_data = vec![
@@ -104,7 +115,7 @@ impl Project for OpenclCts {
             String::from("test_conformance/compiler/secondIncludeTestDirectory/testIncludeFile.h"),
         ];
         for dep in gen_deps {
-            if dep.ends_with("spirv.core.grammar.json") {
+            if dep.ends_with("spirv.core.grammar.json") || dep.starts_with("SPIRV-Tools") {
                 continue;
             }
             let (prefix, data) = if dep.starts_with("test_conformance/compiler") {
@@ -222,7 +233,9 @@ cc_test {{
     fn get_deps(&self, dep: Dep) -> Vec<NinjaTargetToGen> {
         match dep {
             Dep::SpirvToolsTargets => {
-                vec![target_typed!("tools/spirv-as", "cc_binary_host", SPIRV_AS)]
+                let mut deps = vec![target_typed!("tools/spirv-as", "cc_binary_host", SPIRV_AS)];
+                deps.extend(self.gen_libs.iter().map(|lib| target!(lib)));
+                deps
             }
             Dep::SpirvHeaders => self.gen_deps.iter().map(|lib| target!(lib)).collect(),
             _ => Vec::new(),
@@ -290,6 +303,8 @@ cc_test {{
             ));
         } else if lib.ends_with("libnativewindow") {
             return Some((PathBuf::from("libnativewindow"), kind));
+        } else if lib.starts_with("SPIRV-Tools") {
+            return Some((PathBuf::from(lib), kind));
         }
         None
     }
@@ -309,6 +324,7 @@ cc_test {{
     }
     fn filter_target(&self, target: &Path) -> bool {
         !(target.starts_with("test_conformance/spirv_new/spirv_bin")
-            || target.starts_with("test_conformance/compiler/spirv_bin"))
+            || target.starts_with("test_conformance/compiler/spirv_bin")
+            || target.starts_with("SPIRV-Tools"))
     }
 }

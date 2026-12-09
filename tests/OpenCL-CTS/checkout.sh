@@ -8,4 +8,4 @@ set -xe
 DEST="$1"
 SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 
-bash "${SCRIPT_DIR}/../checkout.sh" https://github.com/KhronosGroup/OpenCL-CTS 9feccbb8fcb8eefeebf86a48036173a8155f9d21 "${DEST}/external/OpenCL-CTS"
+bash "${SCRIPT_DIR}/../checkout.sh" https://github.com/KhronosGroup/OpenCL-CTS ed49ec1bff60cc592a34d5ab308696e575e7a096 "${DEST}/external/OpenCL-CTS"

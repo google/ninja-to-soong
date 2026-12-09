@@ -55,6 +55,7 @@ cc_library_static {
         "test_common/harness/genericThread.cpp",
         "test_common/harness/imageHelpers.cpp",
         "test_common/harness/kernelHelpers.cpp",
+        "test_common/harness/mingw_compat.c",
         "test_common/harness/msvc9.c",
         "test_common/harness/mt19937.cpp",
         "test_common/harness/os_helpers.cpp",
@@ -76,7 +77,10 @@ cc_library_static {
         "-DCL_USE_DEPRECATED_OPENCL_2_1_APIS=1",
         "-DCL_USE_DEPRECATED_OPENCL_2_2_APIS=1",
     ],
-    shared_libs: ["//external/OpenCL-ICD-Loader:libOpenCL"],
+    shared_libs: [
+        "//external/OpenCL-ICD-Loader:libOpenCL",
+        "libnativewindow",
+    ],
     local_include_dirs: [
         "test_common",
         "test_common/gl",
@@ -85,6 +89,25 @@ cc_library_static {
     ],
     rtti: false,
     defaults: ["OpenCL-CTS-manual-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_vulkan",
+    srcs: [
+        "test_conformance/vulkan/main.cpp",
+        "test_conformance/vulkan/test_vulkan_api_consistency.cpp",
+        "test_conformance/vulkan/test_vulkan_api_consistency_for_1dimages.cpp",
+        "test_conformance/vulkan/test_vulkan_api_consistency_for_3dimages.cpp",
+        "test_conformance/vulkan/test_vulkan_interop_buffer.cpp",
+        "test_conformance/vulkan/test_vulkan_interop_image.cpp",
+        "test_conformance/vulkan/test_vulkan_platform_device_info.cpp",
+        "test_conformance/vulkan/vulkan_interop_common.cpp",
+    ],
+    local_include_dirs: ["test_conformance/vulkan"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_vulkan.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
 }
 
 cc_test {
@@ -151,6 +174,7 @@ cc_test {
         "test_conformance/spirv_new/test_cl_khr_expect_assume.cpp",
         "test_conformance/spirv_new/test_decorate.cpp",
         "test_conformance/spirv_new/test_extinst_printf.cpp",
+        "test_conformance/spirv_new/test_function_control_optnone.cpp",
         "test_conformance/spirv_new/test_get_program_il.cpp",
         "test_conformance/spirv_new/test_linkage.cpp",
         "test_conformance/spirv_new/test_no_integer_wrap_decoration.cpp",
@@ -188,12 +212,14 @@ cc_test {
 cc_test {
     name: "OpenCL-CTS-test_spir",
     srcs: [
+        "test_common/harness/math_function_list.cpp",
         "test_conformance/spir/datagen.cpp",
         "test_conformance/spir/kernelargs.cpp",
         "test_conformance/spir/main.cpp",
         "test_conformance/spir/run_build_test.cpp",
         "test_conformance/spir/run_services.cpp",
     ],
+    cflags: ["-DFUNCTION_LIST_ULPS_ONLY"],
     test_suites: ["device-pixel-tests"],
     test_config: "android/OpenCL-CTS-test_spir.xml",
     rtti: true,
@@ -321,6 +347,7 @@ cc_test {
 cc_test {
     name: "OpenCL-CTS-test_bruteforce",
     srcs: [
+        "test_common/harness/math_function_list.cpp",
         "test_conformance/math_brute_force/binary_double.cpp",
         "test_conformance/math_brute_force/binary_float.cpp",
         "test_conformance/math_brute_force/binary_half.cpp",
@@ -335,7 +362,6 @@ cc_test {
         "test_conformance/math_brute_force/binary_two_results_i_half.cpp",
         "test_conformance/math_brute_force/common.cpp",
         "test_conformance/math_brute_force/edge_cases.cpp",
-        "test_conformance/math_brute_force/function_list.cpp",
         "test_conformance/math_brute_force/i_unary_double.cpp",
         "test_conformance/math_brute_force/i_unary_float.cpp",
         "test_conformance/math_brute_force/i_unary_half.cpp",
@@ -368,6 +394,7 @@ cc_test {
         "test_conformance/math_brute_force/unary_u_half.cpp",
         "test_conformance/math_brute_force/utility.cpp",
     ],
+    local_include_dirs: ["test_conformance/math_brute_force"],
     test_suites: ["device-pixel-tests"],
     test_config: "android/OpenCL-CTS-test_bruteforce.xml",
     rtti: false,
@@ -621,6 +648,95 @@ cc_test {
 }
 
 cc_test {
+    name: "OpenCL-CTS-test_cl_khr_external_semaphore_dx_fence",
+    srcs: [
+        "test_conformance/extensions/cl_khr_external_semaphore_dx_fence/main.cpp",
+        "test_conformance/extensions/cl_khr_external_semaphore_dx_fence/test_external_semaphore_dx_fence.cpp",
+        "test_conformance/extensions/cl_khr_external_semaphore_dx_fence/test_external_semaphore_dx_fence_export.cpp",
+        "test_conformance/extensions/cl_khr_external_semaphore_dx_fence/test_external_semaphore_dx_fence_negative_wait_signal.cpp",
+        "test_conformance/extensions/cl_khr_external_semaphore_dx_fence/test_external_semaphore_dx_fence_queries.cpp",
+    ],
+    local_include_dirs: ["test_conformance/extensions/cl_khr_external_semaphore_dx_fence"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_cl_khr_external_semaphore_dx_fence.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_cl_khr_external_semaphore",
+    srcs: [
+        "test_conformance/extensions/cl_khr_external_semaphore/main.cpp",
+        "test_conformance/extensions/cl_khr_external_semaphore/test_external_semaphore.cpp",
+    ],
+    local_include_dirs: ["test_conformance/extensions/cl_khr_external_semaphore"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_cl_khr_external_semaphore.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_cl_khr_external_memory_dma_buf",
+    srcs: [
+        "test_conformance/extensions/cl_khr_external_memory_dma_buf/main.cpp",
+        "test_conformance/extensions/cl_khr_external_memory_dma_buf/test_external_memory_dma_buf.cpp",
+    ],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_cl_khr_external_memory_dma_buf.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_cl_khr_external_memory_ahb",
+    srcs: [
+        "test_conformance/extensions/cl_khr_external_memory_ahb/debug_ahb.cpp",
+        "test_conformance/extensions/cl_khr_external_memory_ahb/main.cpp",
+        "test_conformance/extensions/cl_khr_external_memory_ahb/test_ahb.cpp",
+        "test_conformance/extensions/cl_khr_external_memory_ahb/test_ahb_negative.cpp",
+    ],
+    shared_libs: ["libnativewindow"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_cl_khr_external_memory_ahb.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_media_surface_sharing",
+    srcs: [
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/main.cpp",
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/test_create_context.cpp",
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/test_functions_api.cpp",
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/test_functions_kernel.cpp",
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/test_get_device_ids.cpp",
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/test_interop_sync.cpp",
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/test_memory_access.cpp",
+        "test_conformance/extensions/cl_khr_dx9_media_sharing/test_other_data_types.cpp",
+    ],
+    local_include_dirs: ["test_conformance/extensions/cl_khr_dx9_media_sharing"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_media_surface_sharing.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_cl_khr_cooperative_matrix",
+    srcs: [
+        "test_conformance/extensions/cl_khr_cooperative_matrix/cooperative_matrix.cpp",
+        "test_conformance/extensions/cl_khr_cooperative_matrix/main.cpp",
+        "test_conformance/extensions/cl_khr_cooperative_matrix/program.cpp",
+    ],
+    static_libs: ["SPIRV-Tools_source_libSPIRV-Tools_a"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_cl_khr_cooperative_matrix.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
     name: "OpenCL-CTS-test_cl_khr_command_buffer",
     srcs: [
         "test_conformance/extensions/cl_khr_command_buffer/basic_command_buffer.cpp",
@@ -701,6 +817,18 @@ cc_test {
 }
 
 cc_test {
+    name: "OpenCL-CTS-test_cl_ext_buffer_device_address",
+    srcs: [
+        "test_conformance/extensions/cl_ext_buffer_device_address/buffer_device_address.cpp",
+        "test_conformance/extensions/cl_ext_buffer_device_address/main.cpp",
+    ],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_cl_ext_buffer_device_address.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
     name: "OpenCL-CTS-test_events",
     srcs: [
         "test_conformance/events/action_classes.cpp",
@@ -762,6 +890,24 @@ cc_test {
     ],
     test_suites: ["device-pixel-tests"],
     test_config: "android/OpenCL-CTS-test_device_execution.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_d3d11",
+    srcs: ["test_conformance/d3d11/main.cpp"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_d3d11.xml",
+    rtti: false,
+    defaults: ["OpenCL-CTS-defaults"],
+}
+
+cc_test {
+    name: "OpenCL-CTS-test_d3d10",
+    srcs: ["test_conformance/d3d10/main.cpp"],
+    test_suites: ["device-pixel-tests"],
+    test_config: "android/OpenCL-CTS-test_d3d10.xml",
     rtti: false,
     defaults: ["OpenCL-CTS-defaults"],
 }
@@ -972,6 +1118,8 @@ cc_test {
         "test_conformance/api/negative_device.cpp",
         "test_conformance/api/negative_enqueue_map_image.cpp",
         "test_conformance/api/negative_enqueue_marker.cpp",
+        "test_conformance/api/negative_enqueue_ndrange.cpp",
+        "test_conformance/api/negative_mem_object.cpp",
         "test_conformance/api/negative_platform.cpp",
         "test_conformance/api/negative_queue.cpp",
         "test_conformance/api/test_api_consistency.cpp",
@@ -2953,6 +3101,22 @@ gensrcs {
     name: "OpenCL-CTS-fsub_half_spv64",
     cmd: "$(location) --target-env spv1.0 $(in) -o $(out)",
     srcs: ["test_conformance/spirv_new/spirv_asm/fsub_half.spvasm64"],
+    output_extension: "spv64",
+    tools: ["spirv-as"],
+}
+
+gensrcs {
+    name: "OpenCL-CTS-function_control_OptNone_spv32",
+    cmd: "$(location) --target-env spv1.0 $(in) -o $(out)",
+    srcs: ["test_conformance/spirv_new/spirv_asm/function_control_OptNone.spvasm32"],
+    output_extension: "spv32",
+    tools: ["spirv-as"],
+}
+
+gensrcs {
+    name: "OpenCL-CTS-function_control_OptNone_spv64",
+    cmd: "$(location) --target-env spv1.0 $(in) -o $(out)",
+    srcs: ["test_conformance/spirv_new/spirv_asm/function_control_OptNone.spvasm64"],
     output_extension: "spv64",
     tools: ["spirv-as"],
 }
@@ -5162,6 +5326,8 @@ filegroup {
         ":OpenCL-CTS-fsub_float_spv64",
         ":OpenCL-CTS-fsub_half_spv32",
         ":OpenCL-CTS-fsub_half_spv64",
+        ":OpenCL-CTS-function_control_OptNone_spv32",
+        ":OpenCL-CTS-function_control_OptNone_spv64",
         ":OpenCL-CTS-label_simple_spv32",
         ":OpenCL-CTS-label_simple_spv64",
         ":OpenCL-CTS-lifetime_simple_spv32",
@@ -5487,13 +5653,22 @@ cc_test {
         ":OpenCL-CTS-test_computeinfo",
         ":OpenCL-CTS-test_contractions",
         ":OpenCL-CTS-test_conversions",
+        ":OpenCL-CTS-test_d3d10",
+        ":OpenCL-CTS-test_d3d11",
         ":OpenCL-CTS-test_device_execution",
         ":OpenCL-CTS-test_device_partition",
         ":OpenCL-CTS-test_device_timer",
         ":OpenCL-CTS-test_events",
+        ":OpenCL-CTS-test_cl_ext_buffer_device_address",
         ":OpenCL-CTS-test_cl_ext_cxx_for_opencl",
         ":OpenCL-CTS-test_cl_khr_mutable_dispatch",
         ":OpenCL-CTS-test_cl_khr_command_buffer",
+        ":OpenCL-CTS-test_cl_khr_cooperative_matrix",
+        ":OpenCL-CTS-test_media_surface_sharing",
+        ":OpenCL-CTS-test_cl_khr_external_memory_ahb",
+        ":OpenCL-CTS-test_cl_khr_external_memory_dma_buf",
+        ":OpenCL-CTS-test_cl_khr_external_semaphore",
+        ":OpenCL-CTS-test_cl_khr_external_semaphore_dx_fence",
         ":OpenCL-CTS-test_cl_khr_kernel_clock",
         ":OpenCL-CTS-test_cl_khr_semaphore",
         ":OpenCL-CTS-test_generic_address_space",
@@ -5521,6 +5696,7 @@ cc_test {
         ":OpenCL-CTS-test_subgroups",
         ":OpenCL-CTS-test_thread_dimensions",
         ":OpenCL-CTS-test_vectors",
+        ":OpenCL-CTS-test_vulkan",
         ":OpenCL-CTS-test_workgroups",
         ":OpenCL-CTS-compiler_data",
         ":OpenCL-CTS-spir_data",
