@@ -25,6 +25,59 @@ struct NinjaScope {
     rules: HashMap<String, NinjaRuleDef>,
 }
 
+/// Joins `$`-escaped line continuations the way Ninja's lexer does: the `$`, the
+/// newline (`\n` or `\r\n`) and the leading spaces of the next line are dropped.
+/// An escaped dollar (`$$`) is consumed as a pair so it can never be mistaken for a
+/// continuation, and comment lines are left untouched since they are not evaluated.
+fn join_line_continuations(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut idx = 0;
+    let mut copied = 0;
+    let mut line_start = true;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'\n' => {
+                line_start = true;
+                idx += 1;
+            }
+            b' ' if line_start => idx += 1,
+            b'#' if line_start => {
+                while idx < bytes.len() && bytes[idx] != b'\n' {
+                    idx += 1;
+                }
+            }
+            b'$' => {
+                line_start = false;
+                let rest = &bytes[idx + 1..];
+                let newline_len = if rest.starts_with(b"\r\n") {
+                    2
+                } else if rest.starts_with(b"\n") {
+                    1
+                } else {
+                    0
+                };
+                if newline_len == 0 {
+                    idx = (idx + 2).min(bytes.len());
+                    continue;
+                }
+                out.push_str(&text[copied..idx]);
+                idx += 1 + newline_len;
+                while idx < bytes.len() && bytes[idx] == b' ' {
+                    idx += 1;
+                }
+                copied = idx;
+            }
+            _ => {
+                line_start = false;
+                idx += 1;
+            }
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
 fn split_unescaped_whitespace(s: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start: Option<usize> = None;
@@ -134,7 +187,13 @@ fn parse_indented_variables(
     lines: &mut Peekable<str::Lines>,
 ) -> Result<HashMap<String, String>, String> {
     let mut variables = HashMap::new();
-    while let Some(next_line) = lines.next_if(|line| line.starts_with(' ')) {
+    while let Some(next_line) = lines.next_if(|line| {
+        let trimmed = line.trim_start_matches(' ');
+        trimmed.starts_with('#') || (line.starts_with(' ') && !trimmed.trim_end().is_empty())
+    }) {
+        if next_line.trim_start_matches(' ').starts_with('#') {
+            continue;
+        }
         let (key, value) = parse_key_value(next_line)?;
         variables.insert(key, value);
     }
@@ -411,7 +470,7 @@ fn parse_ninja_file_into_scope(
     scope: &mut NinjaScope,
     targets: &mut Vec<NinjaTarget>,
 ) -> Result<(), String> {
-    let file = read_file(&file_path)?.replace("$\n", " ");
+    let file = join_line_continuations(&read_file(&file_path)?);
     let mut lines = file.lines().peekable();
 
     while let Some(line) = lines.next() {
@@ -547,6 +606,89 @@ mod tests {
             parse_referenced_file_path("subninja $src_dir/child.ninja", Path::new("/b"), &vars)
                 .unwrap();
         assert_eq!(sub, PathBuf::from("/b/src/child.ninja"));
+    }
+
+    fn parse_str(name: &str, contents: &str) -> (NinjaScope, Vec<NinjaTarget>) {
+        let dir = std::env::temp_dir().join(format!("n2s_parser_{}_{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("build.ninja");
+        std::fs::write(&file, contents).unwrap();
+        let mut scope = NinjaScope::default();
+        let mut targets = Vec::new();
+        let result = parse_ninja_file_into_scope(file, &dir, &mut scope, &mut targets);
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+        (scope, targets)
+    }
+
+    #[test]
+    fn indented_comments_are_ignored_in_rule_and_build_blocks() {
+        let (scope, targets) = parse_str(
+            "indented_comments",
+            "rule cc\n  # a comment, with = inside\n  command = cc -c $in -o $out\n  # trailing\n\
+             build a.o: cc a.c\n  # edge comment\n  extra = 1\n",
+        );
+        assert_eq!(scope.rules["cc"].command, "cc -c $in -o $out");
+        assert!(!scope.rules["cc"].variables.contains_key("#"));
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].get_outputs(), &vec![PathBuf::from("a.o")]);
+    }
+
+    #[test]
+    fn escaped_dollar_before_newline_is_not_a_line_continuation() {
+        let (scope, _) = parse_str(
+            "dollar_newline",
+            "rule r\n  command = echo $$\nrule s\n  command = true\n",
+        );
+        assert_eq!(scope.rules["r"].command, "echo $$");
+        assert!(scope.rules.contains_key("s"));
+    }
+
+    #[test]
+    fn line_continuation_strips_leading_whitespace_of_next_line() {
+        let (scope, targets) = parse_str(
+            "continuation",
+            "rule r\n  command = a $\n      b$\nc\nbuild out/lo$\n    ng.o: r in.c\n",
+        );
+        assert_eq!(scope.rules["r"].command, "a bc");
+        assert_eq!(targets[0].get_outputs(), &vec![PathBuf::from("out/long.o")]);
+    }
+
+    #[test]
+    fn join_line_continuations_edge_cases() {
+        // Comments are not evaluated, so a trailing '$' must not swallow the next line.
+        assert_eq!(join_line_continuations("# c $\nx = 1\n"), "# c $\nx = 1\n");
+        assert_eq!(
+            join_line_continuations("  # c $\nx = 1\n"),
+            "  # c $\nx = 1\n"
+        );
+        // '$' only continues a line when it is not itself escaped.
+        assert_eq!(join_line_continuations("a $$\nb\n"), "a $$\nb\n");
+        assert_eq!(join_line_continuations("a $$$\n   b\n"), "a $$b\n");
+        // Non-ASCII text next to escapes must not break slicing.
+        assert_eq!(join_line_continuations("é$\n  è$é\n"), "éè$é\n");
+        assert_eq!(join_line_continuations("trailing $"), "trailing $");
+    }
+
+    #[test]
+    fn whitespace_only_line_terminates_an_indented_block() {
+        let (scope, _) = parse_str(
+            "blank_line",
+            "rule a\n  command = true\n   \nrule b\n  command = false\n",
+        );
+        assert_eq!(scope.rules["a"].command, "true");
+        assert_eq!(scope.rules["b"].command, "false");
+    }
+
+    #[test]
+    fn crlf_line_endings_are_accepted() {
+        let (scope, targets) = parse_str(
+            "crlf",
+            "v = 1\r\nrule r\r\n  command = cc $in $$ $\r\n      $out\r\nbuild a.o: r a.c\r\n",
+        );
+        assert_eq!(scope.variables["v"], "1");
+        assert_eq!(scope.rules["r"].command, "cc $in $$ $out");
+        assert_eq!(targets[0].get_outputs(), &vec![PathBuf::from("a.o")]);
     }
 
     #[test]
