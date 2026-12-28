@@ -97,6 +97,7 @@ pub struct SoongNamedProp {
     name: String,
     prop: SoongProp,
     wildcard_src_path: Option<PathBuf>,
+    comments: Vec<String>,
 }
 
 impl SoongNamedProp {
@@ -105,7 +106,16 @@ impl SoongNamedProp {
             name: String::from(name),
             prop: prop.into(),
             wildcard_src_path: None,
+            comments: Vec::new(),
         }
+    }
+
+    pub fn with_comments(mut self, comments: &[&str]) -> Self {
+        self.comments = comments
+            .iter()
+            .map(|comment| String::from(*comment))
+            .collect();
+        self
     }
 
     pub fn enable_wildcard(&mut self, src_path: &Path) -> Result<(), String> {
@@ -221,7 +231,18 @@ impl SoongNamedProp {
         if content.is_empty() {
             String::new()
         } else {
-            format!("{indent}{0}: {content},\n", self.name)
+            let comments = self
+                .comments
+                .into_iter()
+                .map(|comment| {
+                    if comment.is_empty() {
+                        format!("{indent}//\n")
+                    } else {
+                        format!("{indent}// {comment}\n")
+                    }
+                })
+                .collect::<String>();
+            format!("{comments}{indent}{0}: {content},\n", self.name)
         }
     }
 }
@@ -352,5 +373,29 @@ impl SoongModule {
                 .collect::<Vec<String>>()
                 .concat()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_prop_prints_comments_above_property() {
+        let module = SoongModule::new("cc_library_static")
+            .add_prop("name", "example")
+            .add_named_prop(
+                SoongNamedProp::new("cpp_std", "gnu++17")
+                    .with_comments(&["First comment line.", "Second comment line."]),
+            )
+            .add_named_prop(
+                SoongNamedProp::new("cflags", Vec::<String>::new())
+                    .with_comments(&["Omitted when property is empty."]),
+            );
+
+        assert_eq!(
+            module.print(),
+            "\ncc_library_static {\n    name: \"example\",\n    // First comment line.\n    // Second comment line.\n    cpp_std: \"gnu++17\",\n}\n"
+        );
     }
 }

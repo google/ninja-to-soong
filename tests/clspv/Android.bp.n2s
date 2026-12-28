@@ -117,7 +117,9 @@ cc_library_static {
     ],
     optimize_for_size: true,
     vendor_available: true,
-    cpp_std: "c++17",
+    // clspv depends on external/opencl/llvm-project headers that do not build with the latest C++ standard.
+    // Pin to C++17 for now until upstream LLVM and clspv get updated with fixes for it.
+    cpp_std: "gnu++17",
     header_libs: [
         "SPIRV-Headers-includes",
         "clang-includes",
