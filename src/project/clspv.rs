@@ -110,8 +110,7 @@ impl Project for Clspv {
             .add_prop("optimize_for_size", true)
             .add_prop("vendor_available", true)
             .add_named_prop(SoongNamedProp::new("cpp_std", "gnu++17").with_comments(&[
-                "clspv depends on external/opencl/llvm-project headers that do not build with the latest C++ standard.",
-                "Pin to C++17 for now until upstream LLVM and clspv get updated with fixes for it.",
+                "Upstream clspv and its LLVM headers do not build with the latest C++ standard yet.",
             ]))
             .add_prop(
                 "header_libs",

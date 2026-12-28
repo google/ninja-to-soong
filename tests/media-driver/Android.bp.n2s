@@ -2765,9 +2765,7 @@ cc_defaults {
         default: ["-D_RELEASE"],
     }),
     conlyflags: ["-xc++"],
-    // Upstream media-driver compiles .c files as C++ via -xc++ and fails to build with the latest
-    // C++ standard due to -Wambiguous-reversed-operator. Pin to C++14 for now until upstream gets
-    // updated with fixes for it.
+    // Upstream media-driver does not build with the latest C++ standard yet.
     c_std: "gnu++14",
     cpp_std: "gnu++14",
     header_libs: [

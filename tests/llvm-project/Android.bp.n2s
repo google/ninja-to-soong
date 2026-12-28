@@ -3944,8 +3944,7 @@ cc_defaults {
     optimize_for_size: true,
     vendor_available: true,
     host_supported: true,
-    // Upstream LLVM targets C++17 and fails to build with the latest C++ standard due to incomplete type issues.
-    // Pin to C++17 for now until upstream LLVM gets updated with fixes for it.
+    // Upstream LLVM does not build with the latest C++ standard yet.
     cpp_std: "gnu++17",
     cflags: [
         "-Wno-error",
