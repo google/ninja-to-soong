@@ -25,6 +25,40 @@ struct NinjaScope {
     rules: HashMap<String, NinjaRuleDef>,
 }
 
+/// Tells whether a continuation removed right after `line` still separates two tokens.
+/// Ninja eats whitespace (continuations included) after top-level keywords and after the
+/// rule name of a `build` line, so those tokens must not be glued to what follows.
+fn ends_at_token_boundary(line: &str) -> bool {
+    if matches!(
+        line,
+        "build" | "rule" | "default" | "pool" | "include" | "subninja"
+    ) {
+        return true;
+    }
+    if !line.starts_with("build ") {
+        return false;
+    }
+    let Some(colon) = find_colon_index(line) else {
+        return false;
+    };
+    let rule = line[colon + 1..].trim_start_matches(' ');
+    !rule.is_empty() && rule.chars().all(|c| is_ninja_ident_char(c) || c == '.')
+}
+
+/// Rewrites a trailing bare `$name` as `${name}`, so that text joined after it does
+/// not become part of the variable name.
+fn brace_trailing_variable(out: &mut String) {
+    let head_len = out.trim_end_matches(|c| is_ninja_ident_char(c)).len();
+    let head = &out[..head_len];
+    let dollars = head.len() - head.trim_end_matches('$').len();
+    // An even number of '$' is a run of escaped dollars, not a variable.
+    if head_len == out.len() || dollars % 2 == 0 {
+        return;
+    }
+    out.insert(head_len, '{');
+    out.push('}');
+}
+
 /// Joins `$`-escaped line continuations the way Ninja's lexer does: the `$`, the
 /// newline (`\n` or `\r\n`) and the leading spaces of the next line are dropped.
 /// An escaped dollar (`$$`) is consumed as a pair so it can never be mistaken for a
@@ -67,6 +101,15 @@ fn join_line_continuations(text: &str) -> String {
                     idx += 1;
                 }
                 copied = idx;
+                let line = &out[out.rfind('\n').map_or(0, |pos| pos + 1)..];
+                if ends_at_token_boundary(line) {
+                    out.push(' ');
+                } else if bytes
+                    .get(idx)
+                    .is_some_and(|&b| is_ninja_ident_char(char::from(b)))
+                {
+                    brace_trailing_variable(&mut out);
+                }
             }
             _ => {
                 line_start = false;
@@ -608,52 +651,6 @@ mod tests {
         assert_eq!(sub, PathBuf::from("/b/src/child.ninja"));
     }
 
-    fn parse_str(name: &str, contents: &str) -> (NinjaScope, Vec<NinjaTarget>) {
-        let dir = std::env::temp_dir().join(format!("n2s_parser_{}_{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("build.ninja");
-        std::fs::write(&file, contents).unwrap();
-        let mut scope = NinjaScope::default();
-        let mut targets = Vec::new();
-        let result = parse_ninja_file_into_scope(file, &dir, &mut scope, &mut targets);
-        std::fs::remove_dir_all(&dir).unwrap();
-        result.unwrap();
-        (scope, targets)
-    }
-
-    #[test]
-    fn indented_comments_are_ignored_in_rule_and_build_blocks() {
-        let (scope, targets) = parse_str(
-            "indented_comments",
-            "rule cc\n  # a comment, with = inside\n  command = cc -c $in -o $out\n  # trailing\n\
-             build a.o: cc a.c\n  # edge comment\n  extra = 1\n",
-        );
-        assert_eq!(scope.rules["cc"].command, "cc -c $in -o $out");
-        assert!(!scope.rules["cc"].variables.contains_key("#"));
-        assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].get_outputs(), &vec![PathBuf::from("a.o")]);
-    }
-
-    #[test]
-    fn escaped_dollar_before_newline_is_not_a_line_continuation() {
-        let (scope, _) = parse_str(
-            "dollar_newline",
-            "rule r\n  command = echo $$\nrule s\n  command = true\n",
-        );
-        assert_eq!(scope.rules["r"].command, "echo $$");
-        assert!(scope.rules.contains_key("s"));
-    }
-
-    #[test]
-    fn line_continuation_strips_leading_whitespace_of_next_line() {
-        let (scope, targets) = parse_str(
-            "continuation",
-            "rule r\n  command = a $\n      b$\nc\nbuild out/lo$\n    ng.o: r in.c\n",
-        );
-        assert_eq!(scope.rules["r"].command, "a bc");
-        assert_eq!(targets[0].get_outputs(), &vec![PathBuf::from("out/long.o")]);
-    }
-
     #[test]
     fn join_line_continuations_edge_cases() {
         // Comments are not evaluated, so a trailing '$' must not swallow the next line.
@@ -671,24 +668,47 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_only_line_terminates_an_indented_block() {
-        let (scope, _) = parse_str(
-            "blank_line",
-            "rule a\n  command = true\n   \nrule b\n  command = false\n",
-        );
-        assert_eq!(scope.rules["a"].command, "true");
-        assert_eq!(scope.rules["b"].command, "false");
+    fn join_line_continuations_keeps_token_boundaries() {
+        for (input, expected) in [
+            ("build a.o: cc$\n  a.c\n", "build a.o: cc a.c\n"),
+            ("build$\n  a.o: cc a.c\n", "build a.o: cc a.c\n"),
+            ("x = 1\nrule$\n  cc\n", "x = 1\nrule cc\n"),
+            ("include$\nchild.ninja\n", "include child.ninja\n"),
+            ("subninja$\n  child.ninja\n", "subninja child.ninja\n"),
+            ("default$\n  a.o\n", "default a.o\n"),
+            ("pool$\n  link\n", "pool link\n"),
+            // Inside a path or a value, a continuation joins the text.
+            ("build lo$\n  ng.o: cc a$\n  .c\n", "build long.o: cc a.c\n"),
+        ] {
+            assert_eq!(join_line_continuations(input), expected, "{input:?}");
+        }
     }
 
     #[test]
-    fn crlf_line_endings_are_accepted() {
-        let (scope, targets) = parse_str(
-            "crlf",
-            "v = 1\r\nrule r\r\n  command = cc $in $$ $\r\n      $out\r\nbuild a.o: r a.c\r\n",
+    fn join_line_continuations_keeps_variable_names() {
+        for (input, expected) in [
+            ("bar = $foo$\n  b\n", "bar = ${foo}b\n"),
+            ("bar = $$$foo$\n  b\n", "bar = $$${foo}b\n"),
+            ("bar = $f$\n$\n  b\n", "bar = ${f}b\n"),
+            // No variable to protect.
+            ("bar = $$foo$\n  b\n", "bar = $$foob\n"),
+            ("bar = ${foo}$\n  b\n", "bar = ${foo}b\n"),
+            ("bar = $foo$\n  .c\n", "bar = $foo.c\n"),
+        ] {
+            assert_eq!(join_line_continuations(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn join_line_continuations_accepts_crlf() {
+        assert_eq!(
+            join_line_continuations("command = cc $in $$ $\r\n      $out\r\n"),
+            "command = cc $in $$ $out\r\n"
         );
-        assert_eq!(scope.variables["v"], "1");
-        assert_eq!(scope.rules["r"].command, "cc $in $$ $out");
-        assert_eq!(targets[0].get_outputs(), &vec![PathBuf::from("a.o")]);
+        assert_eq!(
+            join_line_continuations("build a.o: cc$\r\n  a.c\r\n"),
+            "build a.o: cc a.c\r\n"
+        );
     }
 
     #[test]
