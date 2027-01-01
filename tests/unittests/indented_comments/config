@@ -1,0 +1,3 @@
+# Test that comments inside rule and build blocks, indented or not, do not end the block:
+# variables declared after them are still applied.
+libcomments.a

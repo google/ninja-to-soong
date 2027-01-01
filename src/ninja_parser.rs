@@ -712,6 +712,18 @@ mod tests {
     }
 
     #[test]
+    fn parse_indented_variables_stops_at_spaces_only_line() {
+        // Kept in memory: editors often strip trailing spaces from checked-in files.
+        let mut lines = "  a = 1\n    \n  b = 2\n".lines().peekable();
+        let variables = parse_indented_variables(&mut lines).unwrap();
+        assert_eq!(
+            variables,
+            HashMap::from([(String::from("a"), String::from("1"))])
+        );
+        assert_eq!(lines.next(), Some("    "));
+    }
+
+    #[test]
     fn resolve_rule_command_expands_rule_variables_with_edge_override_and_cycle_guard() {
         let mut scope = NinjaScope::default();
         scope
