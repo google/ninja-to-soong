@@ -59,6 +59,15 @@ fn brace_trailing_variable(out: &mut String) {
     out.push('}');
 }
 
+/// Returns the length of the line continuation at the start of `text`, if there is one,
+/// including the leading spaces of the next line.
+fn line_continuation_len(text: &str) -> Option<usize> {
+    let rest = text
+        .strip_prefix("$\n")
+        .or_else(|| text.strip_prefix("$\r\n"))?;
+    Some(text.len() - rest.trim_start_matches(' ').len())
+}
+
 /// Joins `$`-escaped line continuations the way Ninja's lexer does: the `$`, the
 /// newline (`\n` or `\r\n`) and the leading spaces of the next line are dropped.
 /// An escaped dollar (`$$`) is consumed as a pair so it can never be mistaken for a
@@ -69,11 +78,14 @@ fn join_line_continuations(text: &str) -> String {
     let mut idx = 0;
     let mut copied = 0;
     let mut line_start = true;
+    // Where the current logical line starts in `out`.
+    let mut line_start_out = 0;
     while idx < bytes.len() {
         match bytes[idx] {
             b'\n' => {
                 line_start = true;
                 idx += 1;
+                line_start_out = out.len() + (idx - copied);
             }
             b' ' if line_start => idx += 1,
             b'#' if line_start => {
@@ -83,25 +95,18 @@ fn join_line_continuations(text: &str) -> String {
             }
             b'$' => {
                 line_start = false;
-                let rest = &bytes[idx + 1..];
-                let newline_len = if rest.starts_with(b"\r\n") {
-                    2
-                } else if rest.starts_with(b"\n") {
-                    1
-                } else {
-                    0
-                };
-                if newline_len == 0 {
+                let Some(len) = line_continuation_len(&text[idx..]) else {
                     idx = (idx + 2).min(bytes.len());
                     continue;
-                }
+                };
                 out.push_str(&text[copied..idx]);
-                idx += 1 + newline_len;
-                while idx < bytes.len() && bytes[idx] == b' ' {
-                    idx += 1;
-                }
+                idx += len;
                 copied = idx;
-                let line = &out[out.rfind('\n').map_or(0, |pos| pos + 1)..];
+                // A space already separates the tokens and ends any variable name.
+                if out.ends_with(' ') {
+                    continue;
+                }
+                let line = &out[line_start_out..];
                 if ends_at_token_boundary(line) {
                     out.push(' ');
                 } else if bytes
