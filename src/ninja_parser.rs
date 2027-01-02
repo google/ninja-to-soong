@@ -25,6 +25,107 @@ struct NinjaScope {
     rules: HashMap<String, NinjaRuleDef>,
 }
 
+/// Tells whether a continuation removed right after `line` still separates two tokens.
+/// Ninja eats whitespace (continuations included) after top-level keywords and after the
+/// rule name of a `build` line, so those tokens must not be glued to what follows.
+fn ends_at_token_boundary(line: &str) -> bool {
+    if matches!(
+        line,
+        "build" | "rule" | "default" | "pool" | "include" | "subninja"
+    ) {
+        return true;
+    }
+    if !line.starts_with("build ") {
+        return false;
+    }
+    let Some(colon) = find_colon_index(line) else {
+        return false;
+    };
+    let rule = line[colon + 1..].trim_start_matches(' ');
+    !rule.is_empty() && rule.chars().all(|c| is_ninja_ident_char(c) || c == '.')
+}
+
+/// Rewrites a trailing bare `$name` as `${name}`, so that text joined after it does
+/// not become part of the variable name.
+fn brace_trailing_variable(out: &mut String) {
+    let head_len = out.trim_end_matches(|c| is_ninja_ident_char(c)).len();
+    let head = &out[..head_len];
+    let dollars = head.len() - head.trim_end_matches('$').len();
+    // An even number of '$' is a run of escaped dollars, not a variable.
+    if head_len == out.len() || dollars % 2 == 0 {
+        return;
+    }
+    out.insert(head_len, '{');
+    out.push('}');
+}
+
+/// Returns the length of the line continuation at the start of `text`, if there is one,
+/// including the leading spaces of the next line.
+fn line_continuation_len(text: &str) -> Option<usize> {
+    let rest = text
+        .strip_prefix("$\n")
+        .or_else(|| text.strip_prefix("$\r\n"))?;
+    Some(text.len() - rest.trim_start_matches(' ').len())
+}
+
+/// Joins `$`-escaped line continuations the way Ninja's lexer does: the `$`, the
+/// newline (`\n` or `\r\n`) and the leading spaces of the next line are dropped.
+/// An escaped dollar (`$$`) is consumed as a pair so it can never be mistaken for a
+/// continuation, and comment lines are left untouched since they are not evaluated.
+fn join_line_continuations(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut idx = 0;
+    let mut copied = 0;
+    let mut line_start = true;
+    // Where the current logical line starts in `out`.
+    let mut line_start_out = 0;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'\n' => {
+                line_start = true;
+                idx += 1;
+                line_start_out = out.len() + (idx - copied);
+            }
+            b' ' if line_start => idx += 1,
+            b'#' if line_start => {
+                while idx < bytes.len() && bytes[idx] != b'\n' {
+                    idx += 1;
+                }
+            }
+            b'$' => {
+                line_start = false;
+                let Some(len) = line_continuation_len(&text[idx..]) else {
+                    idx = (idx + 2).min(bytes.len());
+                    continue;
+                };
+                out.push_str(&text[copied..idx]);
+                idx += len;
+                copied = idx;
+                // A space already separates the tokens and ends any variable name.
+                if out.ends_with(' ') {
+                    continue;
+                }
+                let line = &out[line_start_out..];
+                if ends_at_token_boundary(line) {
+                    out.push(' ');
+                } else if bytes
+                    .get(idx)
+                    .is_some_and(|&b| is_ninja_ident_char(char::from(b)))
+                {
+                    brace_trailing_variable(&mut out);
+                }
+            }
+            _ => {
+                line_start = false;
+                idx += 1;
+            }
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
 fn split_unescaped_whitespace(s: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start: Option<usize> = None;
@@ -134,7 +235,13 @@ fn parse_indented_variables(
     lines: &mut Peekable<str::Lines>,
 ) -> Result<HashMap<String, String>, String> {
     let mut variables = HashMap::new();
-    while let Some(next_line) = lines.next_if(|line| line.starts_with(' ')) {
+    while let Some(next_line) = lines.next_if(|line| {
+        let trimmed = line.trim_start_matches(' ');
+        trimmed.starts_with('#') || (line.starts_with(' ') && !trimmed.trim_end().is_empty())
+    }) {
+        if next_line.trim_start_matches(' ').starts_with('#') {
+            continue;
+        }
         let (key, value) = parse_key_value(next_line)?;
         variables.insert(key, value);
     }
@@ -411,7 +518,7 @@ fn parse_ninja_file_into_scope(
     scope: &mut NinjaScope,
     targets: &mut Vec<NinjaTarget>,
 ) -> Result<(), String> {
-    let file = read_file(&file_path)?.replace("$\n", " ");
+    let file = join_line_continuations(&read_file(&file_path)?);
     let mut lines = file.lines().peekable();
 
     while let Some(line) = lines.next() {
@@ -547,6 +654,78 @@ mod tests {
             parse_referenced_file_path("subninja $src_dir/child.ninja", Path::new("/b"), &vars)
                 .unwrap();
         assert_eq!(sub, PathBuf::from("/b/src/child.ninja"));
+    }
+
+    #[test]
+    fn join_line_continuations_edge_cases() {
+        // Comments are not evaluated, so a trailing '$' must not swallow the next line.
+        assert_eq!(join_line_continuations("# c $\nx = 1\n"), "# c $\nx = 1\n");
+        assert_eq!(
+            join_line_continuations("  # c $\nx = 1\n"),
+            "  # c $\nx = 1\n"
+        );
+        // '$' only continues a line when it is not itself escaped.
+        assert_eq!(join_line_continuations("a $$\nb\n"), "a $$\nb\n");
+        assert_eq!(join_line_continuations("a $$$\n   b\n"), "a $$b\n");
+        // Non-ASCII text next to escapes must not break slicing.
+        assert_eq!(join_line_continuations("é$\n  è$é\n"), "éè$é\n");
+        assert_eq!(join_line_continuations("trailing $"), "trailing $");
+    }
+
+    #[test]
+    fn join_line_continuations_keeps_token_boundaries() {
+        for (input, expected) in [
+            ("build a.o: cc$\n  a.c\n", "build a.o: cc a.c\n"),
+            ("build$\n  a.o: cc a.c\n", "build a.o: cc a.c\n"),
+            ("x = 1\nrule$\n  cc\n", "x = 1\nrule cc\n"),
+            ("include$\nchild.ninja\n", "include child.ninja\n"),
+            ("subninja$\n  child.ninja\n", "subninja child.ninja\n"),
+            ("default$\n  a.o\n", "default a.o\n"),
+            ("pool$\n  link\n", "pool link\n"),
+            // Inside a path or a value, a continuation joins the text.
+            ("build lo$\n  ng.o: cc a$\n  .c\n", "build long.o: cc a.c\n"),
+        ] {
+            assert_eq!(join_line_continuations(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn join_line_continuations_keeps_variable_names() {
+        for (input, expected) in [
+            ("bar = $foo$\n  b\n", "bar = ${foo}b\n"),
+            ("bar = $$$foo$\n  b\n", "bar = $$${foo}b\n"),
+            ("bar = $f$\n$\n  b\n", "bar = ${f}b\n"),
+            // No variable to protect.
+            ("bar = $$foo$\n  b\n", "bar = $$foob\n"),
+            ("bar = ${foo}$\n  b\n", "bar = ${foo}b\n"),
+            ("bar = $foo$\n  .c\n", "bar = $foo.c\n"),
+        ] {
+            assert_eq!(join_line_continuations(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn join_line_continuations_accepts_crlf() {
+        assert_eq!(
+            join_line_continuations("command = cc $in $$ $\r\n      $out\r\n"),
+            "command = cc $in $$ $out\r\n"
+        );
+        assert_eq!(
+            join_line_continuations("build a.o: cc$\r\n  a.c\r\n"),
+            "build a.o: cc a.c\r\n"
+        );
+    }
+
+    #[test]
+    fn parse_indented_variables_stops_at_spaces_only_line() {
+        // Kept in memory: editors often strip trailing spaces from checked-in files.
+        let mut lines = "  a = 1\n    \n  b = 2\n".lines().peekable();
+        let variables = parse_indented_variables(&mut lines).unwrap();
+        assert_eq!(
+            variables,
+            HashMap::from([(String::from("a"), String::from("1"))])
+        );
+        assert_eq!(lines.next(), Some("    "));
     }
 
     #[test]

@@ -1,0 +1,23 @@
+rule_flags = -DFROM_RULE
+
+rule compile
+  # Indented comment before the description.
+  description = Compiling $out
+# Unindented comment inside the rule block.
+  command = clang -c $rule_flags $extra $late_flags -o $out $in
+
+rule archive
+  command = ar rcs $out $in
+
+build obj.o: compile src.c
+  # Indented comment before the first edge variable.
+  extra = -DAFTER_INDENTED_COMMENT
+# Unindented comment inside the build block.
+  late_flags = -DAFTER_UNINDENTED_COMMENT
+
+build other.o: compile other.c
+  extra = -DBEFORE_COMMENT
+    # Indented comment between edge variables.
+  rule_flags = -DEDGE_OVERRIDE
+
+build libcomments.a: archive obj.o other.o
