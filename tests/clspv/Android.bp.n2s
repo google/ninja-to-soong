@@ -117,7 +117,8 @@ cc_library_static {
     ],
     optimize_for_size: true,
     vendor_available: true,
-    cpp_std: "c++17",
+    // Upstream clspv and its LLVM headers do not build with the latest C++ standard yet.
+    cpp_std: "gnu++17",
     header_libs: [
         "SPIRV-Headers-includes",
         "clang-includes",

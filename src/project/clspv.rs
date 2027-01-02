@@ -109,7 +109,9 @@ impl Project for Clspv {
         module
             .add_prop("optimize_for_size", true)
             .add_prop("vendor_available", true)
-            .add_prop("cpp_std", "c++17")
+            .add_named_prop(SoongNamedProp::new("cpp_std", "gnu++17").with_comments(&[
+                "Upstream clspv and its LLVM headers do not build with the latest C++ standard yet.",
+            ]))
             .add_prop(
                 "header_libs",
                 vec![

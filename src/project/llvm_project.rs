@@ -105,7 +105,8 @@ cc_defaults {{
     optimize_for_size: true,
     vendor_available: true,
     host_supported: true,
-    cpp_std: "c++17",
+    // Upstream LLVM does not build with the latest C++ standard yet.
+    cpp_std: "gnu++17",
     cflags: [
         "-Wno-error",
         "-Wno-unreachable-code-loop-increment",

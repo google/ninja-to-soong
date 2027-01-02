@@ -2765,8 +2765,9 @@ cc_defaults {
         default: ["-D_RELEASE"],
     }),
     conlyflags: ["-xc++"],
-    c_std: "c++14",
-    cpp_std: "c++14",
+    // Upstream media-driver does not build with the latest C++ standard yet.
+    c_std: "gnu++14",
+    cpp_std: "gnu++14",
     header_libs: [
         "libva_headers",
         "libigdgmm_headers",
