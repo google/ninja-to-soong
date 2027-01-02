@@ -1,8 +1,10 @@
+rule_flags = -DFROM_RULE
+
 rule compile
-  # Indented comment before the command.
-  command = clang -c $rule_flags $extra $late_flags -o $out $in
+  # Indented comment before the description.
+  description = Compiling $out
 # Unindented comment inside the rule block.
-  rule_flags = -DFROM_RULE
+  command = clang -c $rule_flags $extra $late_flags -o $out $in
 
 rule archive
   command = ar rcs $out $in
